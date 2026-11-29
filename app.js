@@ -856,12 +856,12 @@ $('#key-form').addEventListener('submit', async (e) => {
 });
 
 // ---------- Sauvegarde GitHub ----------
-// Copie de la collection dans mangas.json d'un dépôt privé (API « contents » : chaque envoi = un commit).
+// Copie de la collection dans MesMangas/mangas.json d'un dépôt privé (API « contents » : chaque envoi = un commit).
 // Jeton conseillé : fine-grained, limité à ce dépôt, permission Contents en lecture/écriture.
 const ghConf = () => { try { return { repo: localStorage.getItem('gh-repo') ?? '', token: localStorage.getItem('gh-token') ?? '' }; } catch { return { repo: '', token: '' }; } };
 async function ghFetch(init = {}, raw = false) {
   const { repo, token } = ghConf();
-  const r = await fetch(`https://api.github.com/repos/${repo}/contents/mangas.json`, {
+  const r = await fetch(`https://api.github.com/repos/${repo}/contents/MesMangas/mangas.json`, {
     cache: 'no-store', ...init,
     headers: { Authorization: `Bearer ${token}`, Accept: `application/vnd.github${raw ? '.raw' : ''}+json` },
   });
