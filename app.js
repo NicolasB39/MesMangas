@@ -277,9 +277,9 @@ const relDate = (v) => v.date
   ? (v.date >= today() ? 'Sortie le ' : v.exact ? 'Sorti le ' : 'Enregistré le ') + fmtDate(v.date) + (v.manual ? ' · date saisie' : '')
   : 'Date inconnue';
 
-// couverture : les derniers tomes un par un (toutes n'existent pas), sinon un aplat de couleur avec le titre
+// couverture : les premiers tomes un par un (toutes n'existent pas), sinon un aplat de couleur avec le titre
 function coverHtml(title, vols, cls = '') {
-  const known = vols.filter((v) => v.ark || v.img || v.isbn).slice(-3).reverse();
+  const known = vols.filter((v) => v.ark || v.img || v.isbn).slice(0, 3);
   const arts = [...new Set(known.flatMap((v) => covers(v, cls === 'sm')))].slice(0, 6);
   return `<span class="cover ${cls}" style="--tint:${tint(title)}"><span class="cover-title">${esc(title)}</span>`
     + (arts.length ? `<img src="${esc(arts[0])}" data-alt="${esc(arts.slice(1).join(' '))}" alt="" loading="lazy">` : '')
