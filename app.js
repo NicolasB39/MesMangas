@@ -1,10 +1,10 @@
 // Mes Mangas : collection locale + nouveautés via le catalogue de la BnF (API SRU, UNIMARC),
 // avec Google Books en secours quand la BnF ne répond pas (clé saisie dans le menu ⋮).
+import { norm, splitTitle, gbTitle, isbn13, tomeRanges } from './parse.js';
 const $ = (s) => document.querySelector(s);
 const KEY = 'mangas-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const norm = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-JJ à l'heure du téléphone (toISOString = heure de Londres)
 const fmtDate = (d) => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 // Couvertures d'un tome, par ordre de préférence. BnF = grande image (≈ 700 Ko), Google Books = vignette légère,
 // Open Library = dernier recours par ISBN. light : vignette d'abord (étagère, listes).
@@ -74,12 +74,6 @@ function parse(rec) {
   };
 }
 
-// « One Piece - Édition originale - Tome 113 », « My Hero Academia T30 », « Kingdom 12 » → [série, numéro]
-function splitTitle(title) {
-  const m = title.match(/^(.*?)\s*[-–:,.]?\s*(?:(?:[ée]dition originale|nouvelle [ée]dition)\s*[-–]\s*)?\b(?:tome|t\.?|vol\.?|volume)\s*(\d+)\s*$/iu)
-    ?? title.match(/^(.*?)\s+(\d+)$/u);
-  return m ? [m[1], m[2]] : [title, undefined];
-}
 
 // ---------- Google Books (secours) ----------
 const GB = 'https://www.googleapis.com/books/v1/volumes';
@@ -112,13 +106,6 @@ const NOVEL = /\b(?:roman|novel)\b/i;
 const gbMangaFr = (v) => (!v.language || v.language === 'fr') && !NOVEL.test(v.publisher ?? '');
 const gbImg = (v) => v.imageLinks?.thumbnail?.replace(/^http:/, 'https:').replace('&edge=curl', '');
 
-// « Frieren Tome 12 . Edition collector », « One Piece - Edition originale - Tome 113 » → [série, numéro]
-function gbTitle(v) {
-  if (/\bchapitre\s*\d/iu.test(v.title ?? '')) return [null, null]; // chapitres numériques à l'unité, pas des tomes
-  let [title, n] = splitTitle((v.title ?? '').replace(/\s*[-–.,]\s*[ée]dition (?:collector|limitée|spéciale|prestige)\b.*$/iu, ''));
-  n ??= v.subtitle?.match(/\b(?:tome|t\.?|vol\.?|volume)\s*(\d+)/iu)?.[1];
-  return [title.replace(/\s*[-–]?\s*(?:[ée]dition originale|nouvelle [ée]dition)\s*$/iu, '').trim(), n ? +n : null];
-}
 
 function gbParse(v) {
   const ids = Object.fromEntries((v.industryIdentifiers ?? []).map((i) => [i.type, i.identifier]));
@@ -157,15 +144,6 @@ function fillPub(recs) {
   return recs;
 }
 
-// les tomes d'avant 2007 ont un ISBN à 10 chiffres : on le convertit pour qu'il corresponde au code-barres (EAN-13)
-function isbn13(raw) {
-  const d = raw.replace(/[^0-9X]/gi, '');
-  if (/^97[89]\d{10}$/.test(d)) return d;
-  if (!/^\d{9}[\dX]$/i.test(d)) return null;
-  const base = '978' + d.slice(0, 9);
-  const sum = [...base].reduce((s, c, i) => s + c * (i % 2 ? 3 : 1), 0);
-  return base + ((10 - (sum % 10)) % 10);
-}
 
 const clean = (q) => q.replace(/["\\]/g, ' ').trim();
 const seriesQuery = (s) => `bib.title all "${clean(s.title)}" and bib.publisher all "${clean(s.key.split('|')[1])}"`;
@@ -250,6 +228,7 @@ async function checkNew() {
   const btn = $('#check-btn');
   btn.disabled = true;
   btn.classList.add('spinning');
+  db.lastTry = Date.now(); // même ratée, une tentative attend 12 h avant la suivante automatique
   let found = 0;
   try {
     for (const [i, s] of db.series.entries()) {
@@ -305,13 +284,6 @@ function coverHtml(title, vols, cls = '') {
     + '</span>';
 }
 
-// [9,10,11,12,15] → « T9–T12, T15 » (au-delà de 4 plages : « … »)
-function tomeRanges(ns, max = 4) {
-  const r = [];
-  for (const n of ns) { const last = r.at(-1); if (last && n === last[1] + 1) last[1] = n; else r.push([n, n]); }
-  const txt = r.map(([a, b]) => (a === b ? `T${a}` : `T${a}–T${b}`));
-  return txt.slice(0, max).join(', ') + (txt.length > max ? '…' : '');
-}
 
 // recherche dans la collection : masque les séries dont le titre ou l'éditeur ne correspond pas
 function filterCollection() {
@@ -605,7 +577,7 @@ function openBook(s, n) {
   dlg.scrollTop = 0;
   if (!v.info) {
     bookInfo(v).then(() => {
-      if (body.dataset.n !== String(n) || !dlg.open) return; // l'utilisateur est passé à un autre tome
+      if (body.dataset.key !== s.key || body.dataset.n !== String(n) || !dlg.open) return; // passé à un autre tome
       $('#book-facts').innerHTML = bookFacts(s, v);
       $('#book-small').innerHTML = bookSmall(v);
       setDesc(v);
@@ -904,6 +876,6 @@ document.addEventListener('error', (e) => {
 render();
 // onglet de Sorties : le dernier choisi, sinon le premier qui a quelque chose à montrer
 setRtab(RTABS.includes(rtab) ? rtab : ['new', 'soon', 'buy'].find((t) => $(`#n-${t}`).textContent !== '0') ?? 'soon');
-if (navigator.onLine && db.series.length && Date.now() - db.lastCheck > 12 * 3600e3) checkNew();
+if (navigator.onLine && db.series.length && Date.now() - Math.max(db.lastCheck, db.lastTry ?? 0) > 12 * 3600e3) checkNew();
 if (navigator.onLine) fillMissingCovers();
 navigator.serviceWorker?.register('sw.js');

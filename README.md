@@ -8,7 +8,15 @@ Appli web installable (PWA) pour lister ses mangas et suivre les prochains tomes
 - **Sorties** : l'appli vérifie la BnF au plus toutes les 12 h et signale les nouveaux tomes. Les dates annoncées ailleurs se saisissent à la main dans la fiche de la série.
 - **Scan** : code-barres ISBN au dos du tome (Chrome Android, en HTTPS).
 
-Aucune dépendance, aucun build : `index.html`, `app.js`, `style.css`, `sw.js`, `manifest.webmanifest`.
+Aucune dépendance, aucun build : `index.html`, `app.js`, `parse.js`, `style.css`, `sw.js`, `manifest.webmanifest`.
+
+## Tests
+
+```
+node test.mjs
+```
+
+Vérifie la lecture des titres et des ISBN (`parse.js`) sur des cas réels.
 
 ## Tester sur l'ordinateur
 
