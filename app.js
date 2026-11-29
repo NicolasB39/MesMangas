@@ -825,11 +825,17 @@ async function lookupIsbn(isbn) {
   stopCamera();
   $('#scan-msg').textContent = `Recherche de l'ISBN ${isbn}…`;
   try {
-    const recs = await fetchRecs(`bib.isbn adj "${isbn}"`, `isbn:${isbn}`, { pages: 1, gbPages: 1 });
-    const rec = recs.find((r) => r.isbn === isbn);
-    if (!rec) { $('#scan-msg').textContent = 'Tome introuvable. Essaie la recherche par titre.'; return; }
-    const s = await addSeries(rec);
-    const v = s.vols.find((x) => x.isbn === isbn) ?? s.vols.find((x) => x.n === (rec.n ?? 1));
+    // ISBN déjà connu dans la collection : on coche directement (marche hors ligne). Sinon on cherche la série
+    // par son titre avant d'en créer une : un éditeur noté autrement (« 12-21 » au lieu de « Kurokawa »)
+    // donnerait une autre clé et créerait un doublon.
+    let s = db.series.find((x) => x.vols.some((v) => v.isbn === isbn)), rec;
+    if (!s) {
+      const recs = await fetchRecs(`bib.isbn adj "${isbn}"`, `isbn:${isbn}`, { pages: 1, gbPages: 1 });
+      rec = recs.find((r) => r.isbn === isbn);
+      if (!rec) { $('#scan-msg').textContent = 'Tome introuvable. Essaie la recherche par titre.'; return; }
+      s = db.series.find((x) => norm(x.title) === norm(rec.title)) ?? await addSeries(rec);
+    }
+    const v = s.vols.find((x) => x.isbn === isbn) ?? s.vols.find((x) => x.n === (rec?.n ?? 1));
     if (v) { v.owned = true; v.isNew = false; save(); }
     scanDlg.close();
     openSeries(s.key);
@@ -850,7 +856,8 @@ $('#export-btn').addEventListener('click', () => {
 $('#import-input').addEventListener('change', async (e) => {
   try {
     const data = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(data.series)) throw new Error();
+    // chaque série doit avoir sa liste de tomes, sinon l'appli planterait puis repartirait d'une collection vide
+    if (!Array.isArray(data.series) || !data.series.every((s) => s?.key && s.title && Array.isArray(s.vols))) throw new Error();
     if (confirm(`Remplacer ta collection par cette sauvegarde (${data.series.length} séries) ?`)) { db = data; save(); toast('Sauvegarde importée'); }
   } catch { toast('Ce fichier n\'est pas une sauvegarde valide.'); }
   e.target.value = '';
