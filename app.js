@@ -1,6 +1,7 @@
 // Mes Mangas : collection locale + nouveautés via le catalogue de la BnF (API SRU, UNIMARC),
 // avec Google Books en secours quand la BnF ne répond pas (clé saisie dans le menu ⋮).
 import { norm, splitTitle, gbTitle, isbn13, tomeRanges } from './parse.js';
+import { mergeCollections } from './merge.js';
 const $ = (s) => document.querySelector(s);
 const KEY = 'mangas-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -855,35 +856,54 @@ $('#key-form').addEventListener('submit', async (e) => {
   }
 });
 
-// ---------- Sauvegarde GitHub ----------
-// Copie de la collection dans MesMangas/mangas.json d'un dépôt privé (API « contents » : chaque envoi = un commit).
+// ---------- Synchronisation GitHub ----------
+// La collection est partagée via MesMangas/mangas.json d'un dépôt privé (API « contents » : chaque envoi = un commit).
+// Chaque appareil garde l'état de la dernière synchro (gh-base) pour fusionner les changements faits des deux côtés (merge.js).
 // Jeton conseillé : fine-grained, limité à ce dépôt, permission Contents en lecture/écriture.
 const ghConf = () => { try { return { repo: localStorage.getItem('gh-repo') ?? '', token: localStorage.getItem('gh-token') ?? '' }; } catch { return { repo: '', token: '' }; } };
-async function ghFetch(init = {}, raw = false) {
+async function ghFetch(init = {}) {
   const { repo, token } = ghConf();
   const r = await fetch(`https://api.github.com/repos/${repo}/contents/MesMangas/mangas.json`, {
     cache: 'no-store', ...init,
-    headers: { Authorization: `Bearer ${token}`, Accept: `application/vnd.github${raw ? '.raw' : ''}+json` },
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
   });
-  if (r.status === 404 && !init.method) return null; // pas encore de sauvegarde
-  if (!r.ok) throw new Error(r.status === 401 ? 'Jeton GitHub refusé (expiré ?).'
-    : r.status === 403 || r.status === 404 ? 'Dépôt introuvable ou jeton sans droit d\'écriture.' : `GitHub : erreur ${r.status}`);
+  if (r.status === 404 && !init.method) return null; // rien de synchronisé pour l'instant
+  if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'Jeton GitHub refusé (expiré ?).'
+    : r.status === 403 || r.status === 404 ? 'Dépôt introuvable ou jeton sans droit d\'écriture.' : `GitHub : erreur ${r.status}`), { status: r.status });
   return r;
 }
-async function ghPush() {
+const fromB64 = (s) => JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(s.replace(/\s/g, ''))));
+const jsonEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function ghRun() {
   clearTimeout(ghTimer);
-  if (!ghConf().token || !db.series.length) return; // ne jamais écraser la copie avec une collection vide
-  const old = await (await ghFetch())?.json(); // sha du fichier actuel, exigé pour le remplacer
-  const content = new TextEncoder().encode(JSON.stringify(db, null, 1)).toBase64();
-  await ghFetch({ method: 'PUT', body: JSON.stringify({ message: `Sauvegarde du ${today()}`, content, sha: old?.sha }) });
-  localStorage.removeItem('gh-dirty');
+  if (!ghConf().token) return;
+  const before = structuredClone(db);
+  const file = await (await ghFetch())?.json();
+  const remote = file && fromB64(file.content);
+  if (remote && !validBackup(remote)) throw new Error('La copie sur GitHub est illisible.');
+  let base; try { base = JSON.parse(localStorage.getItem('gh-base')); } catch {}
+  const merged = remote ? mergeCollections(base, before, remote) : before;
+  if (!jsonEq(remote, merged)) {
+    const content = new TextEncoder().encode(JSON.stringify(merged, null, 1)).toBase64();
+    await ghFetch({ method: 'PUT', body: JSON.stringify({ message: `Synchro du ${today()}`, content, sha: file?.sha }) });
+  }
+  localStorage.setItem('gh-base', JSON.stringify(merged));
   localStorage.setItem('gh-at', Date.now());
+  // un changement fait ici pendant l'échange reste par-dessus (et repartira au prochain envoi)
+  const edited = !jsonEq(db, before);
+  if (!edited) localStorage.removeItem('gh-dirty');
+  const next = edited ? mergeCollections(before, db, merged) : merged;
+  if (!jsonEq(next, db)) { db = next; localStorage.setItem(KEY, JSON.stringify(db)); render(); }
   ghStatus();
 }
-// un envoi à la fois (sinon le 2e arrive avec un sha périmé) ; en cas d'échec, gh-dirty reste et on réessaie plus tard
+// une synchro à la fois ; si un autre appareil a envoyé entre lecture et envoi (409/422), on recommence une fois
 let ghTimer, ghQueue = Promise.resolve();
-function ghSync() {
-  return ghQueue = ghQueue.then(ghPush).catch((err) => { ghStatus(err.message); toast(`Sauvegarde GitHub : ${err.message}`); });
+function ghSync(quiet = true) {
+  if (!navigator.onLine || !ghConf().token) return ghQueue;
+  return ghQueue = ghQueue.then(ghRun)
+    .catch((err) => [409, 422].includes(err.status) ? ghRun() : Promise.reject(err))
+    .then(() => quiet || toast('Collection synchronisée ✔'))
+    .catch((err) => { ghStatus(err.message); if (err.status || !quiet) toast(`Synchro GitHub : ${err.message}`); });
 }
 function ghLater() { // regroupe les changements rapprochés en un seul commit
   if (!ghConf().token) return;
@@ -894,46 +914,30 @@ function ghLater() { // regroupe les changements rapprochés en un seul commit
 function ghStatus(msg) {
   const { repo, token } = ghConf(), at = +localStorage.getItem('gh-at');
   $('#gh-form').repo.value = repo;
-  $('#gh-restore').hidden = !token;
-  $('#gh-status').textContent = msg ?? (!token ? 'Pas de sauvegarde GitHub.'
-    : at ? `Dernière sauvegarde : ${new Date(at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Pas encore sauvegardé.');
+  $('#gh-sync').hidden = !token;
+  $('#gh-status').textContent = msg ?? (!token ? 'Pas de synchronisation GitHub.'
+    : at ? `Dernière synchro : ${new Date(at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Pas encore synchronisé.');
 }
 ghStatus();
-$('#gh-form').addEventListener('submit', async (e) => {
+$('#gh-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
   const repo = fd.get('repo').trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, ''), token = fd.get('token').trim();
   e.target.token.value = '';
-  if (!repo) { for (const k of ['gh-repo', 'gh-token', 'gh-dirty', 'gh-at']) localStorage.removeItem(k); return ghStatus(); }
+  if (repo !== ghConf().repo) for (const k of ['gh-base', 'gh-at']) localStorage.removeItem(k); // autre dépôt : autre historique
+  if (!repo) { for (const k of ['gh-repo', 'gh-token', 'gh-dirty']) localStorage.removeItem(k); return ghStatus(); }
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return ghStatus('Écris le dépôt sous la forme compte/dépôt.');
   localStorage.setItem('gh-repo', repo);
   if (token) localStorage.setItem('gh-token', token);
   if (!ghConf().token) return ghStatus('Colle aussi le jeton GitHub.');
-  ghStatus('Connexion…');
-  try {
-    if (!db.series.length) return ghStatus(await ghFetch() ? 'Sauvegarde trouvée : touche « Restaurer depuis GitHub ».' : 'Connecté. Rien à sauvegarder pour l\'instant.');
-    await ghPush();
-    toast('Collection sauvegardée sur GitHub ✔');
-  } catch (err) { ghStatus(err.message); }
+  ghStatus('Synchronisation…');
+  ghSync(false);
 });
-$('#gh-restore').addEventListener('click', async () => {
-  try {
-    ghStatus('Lecture de la sauvegarde…');
-    const r = await ghFetch({}, true);
-    if (!r) return ghStatus('Aucune sauvegarde dans ce dépôt pour l\'instant.');
-    const data = await r.json();
-    if (!validBackup(data)) throw new Error('La sauvegarde GitHub est illisible.');
-    if (confirm(`Remplacer ta collection par la sauvegarde GitHub (${data.series.length} séries) ?`)) {
-      db = data;
-      localStorage.setItem(KEY, JSON.stringify(db)); // pas save() : inutile de renvoyer ce qu'on vient de lire
-      render();
-      toast('Sauvegarde GitHub restaurée');
-    }
-    ghStatus();
-  } catch (err) { ghStatus(err.message); }
+$('#gh-sync').addEventListener('click', () => { ghStatus('Synchronisation…'); ghSync(false); });
+// en arrière-plan : on envoie ce qui attendait ; au retour : on récupère ce qui a changé ailleurs (au plus 1 fois/min)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden ? localStorage.getItem('gh-dirty') : Date.now() - (+localStorage.getItem('gh-at')) > 60e3) ghSync();
 });
-// appli quittée ou mise en arrière-plan : on envoie tout de suite ce qui attendait
-document.addEventListener('visibilitychange', () => { if (document.hidden && localStorage.getItem('gh-dirty')) ghSync(); });
 
 let toastTimer;
 function toast(text) {
@@ -959,5 +963,5 @@ render();
 setRtab(RTABS.includes(rtab) ? rtab : ['new', 'soon', 'buy'].find((t) => $(`#n-${t}`).textContent !== '0') ?? 'soon');
 if (navigator.onLine && db.series.length && Date.now() - Math.max(db.lastCheck, db.lastTry ?? 0) > 12 * 3600e3) checkNew();
 if (navigator.onLine) fillMissingCovers();
-if (navigator.onLine && localStorage.getItem('gh-dirty')) ghSync(); // envoi interrompu la dernière fois
+ghSync(); // récupère les changements faits ailleurs (et renvoie un envoi interrompu)
 navigator.serviceWorker?.register('sw.js');

@@ -1,7 +1,7 @@
 // Garde l'appli utilisable hors ligne : réseau d'abord (les mises à jour arrivent tout de suite), cache si hors ligne.
 // Les appels à la BnF ne passent pas par ici (autre origine).
 const CACHE = 'mangas-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'parse.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const SHELL = ['./', 'index.html', 'app.js', 'parse.js', 'merge.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
