@@ -120,6 +120,15 @@
       <button class="btn">Enregistrer</button>
     </form>
     <p id="key-status" class="muted" role="status"></p>
+    <h2>GitHub (sauvegarde auto)</h2>
+    <p class="muted">Copie ta collection dans un de tes dépôts privés après chaque changement. Le jeton reste sur ce téléphone (il n'est pas dans l'export). Dépôt vide = arrêter.</p>
+    <form id="gh-form" class="stack">
+      <label class="field"><input name="repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="compte/dépôt" aria-label="Dépôt GitHub (compte/dépôt)"></label>
+      <label class="field"><input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="Jeton GitHub (vide = garder l'actuel)" aria-label="Jeton GitHub"></label>
+      <button class="btn">Enregistrer et sauvegarder</button>
+    </form>
+    <button type="button" id="gh-restore" class="btn btn-ghost wide" hidden>Restaurer depuis GitHub</button>
+    <p id="gh-status" class="muted" role="status"></p>
     <form method="dialog"><button class="btn btn-ghost wide">Fermer</button></form>
   </dialog>
 
