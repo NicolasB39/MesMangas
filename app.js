@@ -987,6 +987,8 @@ document.addEventListener('error', (e) => {
   const [next, ...rest] = (img.dataset.alt ?? '').split(' ').filter(Boolean);
   if (next) { img.dataset.alt = rest.join(' '); img.src = next; } else img.style.visibility = 'hidden';
 }, true);
+// image chargée : on peut la montrer (masquée avant par le CSS, pour éviter le clignotement entre deux essais)
+document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('ok'); }, true);
 
 // ---------- Démarrage ----------
 render();
