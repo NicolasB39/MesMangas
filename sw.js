@@ -14,17 +14,19 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Couvertures de la BnF : le navigateur ne les garde pas, et la BnF bloque souvent les rafales de demandes
-// (ouverture de l'appli = une image par série). Une couverture affichée une fois disparaissait donc à la
-// réouverture. Elles sont gardées ici dès qu'elles ont été chargées : une couverture ne change pas.
-// shortcut: réponse « opaque » (autre site, statut illisible) : une erreur temporaire de la BnF resterait en
-// cache ; pas de nettoyage automatique (quelques centaines d'images au plus).
-const isBnfCover = (url) => url.hostname === 'catalogue.bnf.fr' && url.pathname === '/couverture';
-async function bnfCover(request) {
+// Couvertures (BnF et vignettes Google Books) : gardées ici dès qu'elles ont été chargées, une couverture ne change pas.
+// Sans ça, le navigateur ne garde pas celles de la BnF (redemandées à chaque ouverture, et la BnF bloque souvent ces
+// rafales : une couverture affichée disparaissait à la réouverture) et ne garde celles de Google qu'une journée.
+// Elles s'affichent ainsi tout de suite, même hors connexion.
+// shortcut: réponse « opaque » (autre site, statut illisible) : une erreur temporaire resterait en cache ;
+// pas de nettoyage automatique (quelques centaines d'images au plus).
+const isCover = (url) => (url.hostname === 'catalogue.bnf.fr' && url.pathname === '/couverture')
+  || (url.hostname === 'books.google.com' && url.pathname === '/books/content');
+async function cover(request) {
   const cache = await caches.open(COVERS);
   const hit = await cache.match(request);
   if (hit) return hit;
-  const r = await fetch(request); // BnF bloquée : erreur → l'image passe à l'adresse suivante, rien n'est gardé
+  const r = await fetch(request); // site bloqué ou hors connexion : erreur → l'image passe à l'adresse suivante, rien n'est gardé
   if (r.ok || r.type === 'opaque') cache.put(request, r.clone());
   return r;
 }
@@ -32,7 +34,7 @@ async function bnfCover(request) {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (isBnfCover(url)) return e.respondWith(bnfCover(e.request));
+  if (isCover(url)) return e.respondWith(cover(e.request));
   if (url.origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then((cache) =>
     // no-cache : redemande toujours au serveur s'il y a du nouveau (GitHub Pages autorise 10 min de cache,
