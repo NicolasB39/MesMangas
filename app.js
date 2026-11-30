@@ -277,10 +277,12 @@ const relDate = (v) => v.date
   ? (v.date >= today() ? 'Sortie le ' : v.exact ? 'Sorti le ' : 'Enregistré le ') + fmtDate(v.date) + (v.manual ? ' · date saisie' : '')
   : 'Date inconnue';
 
-// couverture : les premiers tomes un par un (toutes n'existent pas), sinon un aplat de couleur avec le titre
+// couverture : les premiers tomes un par un (toutes n'existent pas), puis n'importe quel tome qui a une vignette,
+// puis les derniers (les plus récents ont presque toujours une image BnF) ; sinon un aplat de couleur avec le titre
 function coverHtml(title, vols, cls = '') {
-  const known = vols.filter((v) => v.ark || v.img || v.isbn).slice(0, 3);
-  const arts = [...new Set(known.flatMap((v) => covers(v, cls !== 'lg')))].slice(0, 6); // grande image BnF seulement en haut de la fiche
+  const known = vols.filter((v) => v.ark || v.img || v.isbn);
+  const pick = [...known.slice(0, 3), ...known.filter((v) => v.img).slice(0, 2), ...known.slice(-2).reverse()];
+  const arts = [...new Set(pick.flatMap((v) => covers(v, cls !== 'lg')))].slice(0, 10); // grande image BnF seulement en haut de la fiche
   return `<span class="cover ${cls}" style="--tint:${tint(title)}"><span class="cover-title">${esc(title)}</span>`
     + (arts.length ? `<img src="${esc(arts[0])}" data-alt="${esc(arts.slice(1).join(' '))}" alt="" loading="lazy">` : '')
     + '</span>';
