@@ -16,7 +16,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then((cache) =>
-    fetch(e.request)
+    // no-cache : redemande toujours au serveur s'il y a du nouveau (GitHub Pages autorise 10 min de cache,
+    // pendant lesquelles le téléphone gardait l'ancienne version, voire un mélange ancien/nouveau)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then((r) => { if (r.ok) cache.put(e.request, r.clone()); return r; })
       .catch(() => cache.match(e.request, { ignoreSearch: true }))));
 });
