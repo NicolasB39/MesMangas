@@ -1,7 +1,7 @@
 // Mes Mangas : collection locale + nouveautés via le catalogue de la BnF (API SRU, UNIMARC),
 // avec Google Books en secours quand la BnF ne répond pas (clé saisie dans le menu ⋮).
 import { norm, splitTitle, gbTitle, isbn13, tomeRanges } from './parse.js';
-import { mergeCollections } from './merge.js';
+import { mergeCollections, adopt } from './merge.js';
 const $ = (s) => document.querySelector(s);
 const KEY = 'mangas-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -849,7 +849,7 @@ $('#import-input').addEventListener('change', async (e) => {
     const data = JSON.parse(await e.target.files[0].text());
     // chaque série doit avoir sa liste de tomes, sinon l'appli planterait puis repartirait d'une collection vide
     if (!validBackup(data)) throw new Error();
-    if (confirm(`Remplacer ta collection par cette sauvegarde (${data.series.length} séries) ?`)) { db = data; save(); toast('Sauvegarde importée'); }
+    if (confirm(`Remplacer ta collection par cette sauvegarde (${data.series.length} séries) ?`)) { adopt(db, data); save(); toast('Sauvegarde importée'); }
   } catch { toast('Ce fichier n\'est pas une sauvegarde valide.'); }
   e.target.value = '';
 });
@@ -891,20 +891,6 @@ async function ghFetch(init = {}) {
 }
 const fromB64 = (s) => JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(s.replace(/\s/g, ''))));
 const jsonEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// applique le résultat de la synchro en gardant les mêmes objets série : la recherche de couvertures, la vérification
-// des sorties ou la fiche ouverte continuent d'écrire dans les séries de db (sinon leurs trouvailles partaient dans
-// des copies oubliées, et les couvertures disparaissaient au lancement suivant)
-function adopt(next) {
-  const old = new Map(db.series.map((s) => [s.key, s]));
-  const series = next.series.map((s) => {
-    const o = old.get(s.key);
-    if (!o || o === s) return s; // la fusion peut reprendre l'objet de db tel quel
-    for (const k of Object.keys(o)) delete o[k];
-    return Object.assign(o, s);
-  });
-  for (const k of Object.keys(db)) delete db[k];
-  Object.assign(db, next, { series });
-}
 async function ghRun() {
   clearTimeout(ghTimer);
   if (!ghConf().token) return;
@@ -924,7 +910,7 @@ async function ghRun() {
   const edited = !jsonEq(db, before);
   if (!edited) localStorage.removeItem('gh-dirty');
   const next = edited ? mergeCollections(before, db, merged) : merged;
-  if (!jsonEq(next, db)) { adopt(next); localStorage.setItem(KEY, JSON.stringify(db)); render(); }
+  if (!jsonEq(next, db)) { adopt(db, next); localStorage.setItem(KEY, JSON.stringify(db)); render(); }
   ghStatus();
 }
 // une synchro à la fois ; si un autre appareil a envoyé entre lecture et envoi (409/422), on recommence une fois

@@ -2,7 +2,7 @@
 // Lancer : node test.mjs   (aucune dépendance)
 import assert from 'node:assert/strict';
 import { norm, splitTitle, gbTitle, isbn13, tomeRanges } from './parse.js';
-import { mergeCollections } from './merge.js';
+import { mergeCollections, adopt } from './merge.js';
 
 // titres BnF / Google Books → [série, numéro]
 assert.deepEqual(splitTitle('One Piece - Édition originale - Tome 113'), ['One Piece', '113']);
@@ -47,13 +47,31 @@ assert.deepEqual(mergeCollections(base, col(ser('a', vol(1, true), vol(2, true))
   ser('a', vol(1, true), vol(2, true), vol(3)));
 // série supprimée ici (non modifiée là-bas) → supprimée ; série ajoutée là-bas → ajoutée
 assert.deepEqual(keys(mergeCollections(base, col(ser('a', vol(1, true), vol(2))), col(...base.series, ser('c', vol(1))))), ['a', 'c']);
-// supprimée là-bas mais modifiée ici → gardée
-assert.deepEqual(keys(mergeCollections(base, col(ser('a', vol(1, true), vol(2)), ser('b', vol(1, true))), col(ser('a', vol(1, true), vol(2))))), ['a', 'b']);
+// supprimée là-bas, même si elle a changé ici (la vérification des sorties touche chaque série) → supprimée
+assert.deepEqual(keys(mergeCollections(base, col(ser('a', vol(1, true), vol(2)), ser('b', vol(1, true))), col(ser('a', vol(1, true), vol(2))))), ['a']);
 // premier contact (pas de base) : réunion des deux collections
 assert.deepEqual(keys(mergeCollections(undefined, col(ser('a', vol(1))), col(ser('b', vol(1))))), ['a', 'b']);
 // téléphone vide (nouvel appareil) : il récupère tout
 assert.deepEqual(mergeCollections(undefined, col(), base).series, base.series);
-// même tome changé des deux côtés : ce téléphone gagne
-assert.deepEqual(mergeCollections(base, col(ser('a', vol(1, false), vol(2)), ser('b', vol(1))), col(ser('a', { n: 1, owned: true, date: '2027-01-01' }, vol(2)), ser('b', vol(1)))).series[0].vols[0], vol(1, false));
+// même tome changé des deux côtés : information par information, ce téléphone gagne seulement sur la même information
+assert.deepEqual(mergeCollections(base, col(ser('a', vol(1, false), vol(2)), ser('b', vol(1))), col(ser('a', { n: 1, owned: true, date: '2027-01-01' }, vol(2)), ser('b', vol(1)))).series[0].vols[0],
+  { n: 1, owned: false, date: '2027-01-01' });
+// coché sur le téléphone, série ouverte sur le PC (« nouveau » effacé) : le tome reste coché ET vu
+const b2 = col(ser('a', { n: 10, owned: false, isNew: true }));
+assert.deepEqual(mergeCollections(b2, col(ser('a', { n: 10, owned: false, isNew: false })), col(ser('a', { n: 10, owned: true, isNew: true }))).series[0].vols[0],
+  { n: 10, owned: true, isNew: false });
+// même nouveau tome trouvé par les deux appareils, coché sur un seul : possédé
+assert.equal(mergeCollections(col(ser('a')), col(ser('a', { n: 10, owned: false, isNew: true })), col(ser('a', { n: 10, owned: true }))).series[0].vols[0].owned, true);
+// série venue d'ailleurs : rangée par titre, pas à la fin
+assert.deepEqual(keys(mergeCollections(col(ser('b')), col(ser('b')), col(ser('a'), ser('b')))), ['a', 'b']);
+// une info supprimée d'un côté (série « partielle » complétée) disparaît
+assert.equal('partial' in mergeCollections(col({ ...ser('a', vol(1)), partial: true }), col(ser('a', vol(1, true))), col({ ...ser('a', vol(1)), partial: true })).series[0], false);
+
+// adopt : le contenu change mais les objets série restent les mêmes (une recherche de couvertures en cours y écrit encore)
+const db = col(ser('a', vol(1)), ser('b', vol(1))), held = db.series[0];
+adopt(db, col(ser('a', vol(1, true)), ser('c', vol(1))));
+assert.equal(db.series[0], held);
+assert.deepEqual(held.vols, [vol(1, true)]);
+assert.deepEqual(keys(db), ['a', 'c']);
 
 console.log('Tous les tests passent.');
