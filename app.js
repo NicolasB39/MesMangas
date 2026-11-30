@@ -889,6 +889,20 @@ async function ghFetch(init = {}) {
 }
 const fromB64 = (s) => JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(s.replace(/\s/g, ''))));
 const jsonEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// applique le résultat de la synchro en gardant les mêmes objets série : la recherche de couvertures, la vérification
+// des sorties ou la fiche ouverte continuent d'écrire dans les séries de db (sinon leurs trouvailles partaient dans
+// des copies oubliées, et les couvertures disparaissaient au lancement suivant)
+function adopt(next) {
+  const old = new Map(db.series.map((s) => [s.key, s]));
+  const series = next.series.map((s) => {
+    const o = old.get(s.key);
+    if (!o || o === s) return s; // la fusion peut reprendre l'objet de db tel quel
+    for (const k of Object.keys(o)) delete o[k];
+    return Object.assign(o, s);
+  });
+  for (const k of Object.keys(db)) delete db[k];
+  Object.assign(db, next, { series });
+}
 async function ghRun() {
   clearTimeout(ghTimer);
   if (!ghConf().token) return;
@@ -908,7 +922,7 @@ async function ghRun() {
   const edited = !jsonEq(db, before);
   if (!edited) localStorage.removeItem('gh-dirty');
   const next = edited ? mergeCollections(before, db, merged) : merged;
-  if (!jsonEq(next, db)) { db = next; localStorage.setItem(KEY, JSON.stringify(db)); render(); }
+  if (!jsonEq(next, db)) { adopt(next); localStorage.setItem(KEY, JSON.stringify(db)); render(); }
   ghStatus();
 }
 // une synchro à la fois ; si un autre appareil a envoyé entre lecture et envoi (409/422), on recommence une fois
