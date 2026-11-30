@@ -1,10 +1,12 @@
 // Données d'essai pour le test « break-ui » : chargé seulement sur l'ordinateur (localhost) avec ?data=…
 // (jamais sur le téléphone ni sur GitHub Pages). Les données vont dans une clé à part (mangas-dev) et sont
 // réécrites à chaque chargement : la vraie collection n'est jamais touchée.
-const day = (offset) => new Date(Date.now() + offset * 864e5).toLocaleDateString('sv-SE');
-const vols = (count, { owned = () => false, date = (n) => day(-30 * (count - n + 1)), ...extra } = {}) =>
-  Array.from({ length: count }, (_, i) => ({ n: i + 1, owned: owned(i + 1), date: date(i + 1), exact: true, isNew: false, ...extra }));
-const series = (title, pub, list, extra = {}) => ({ key: `${title.toLowerCase()}|${(pub ?? '').split(' ')[0].toLowerCase()}`, title, pub, vols: list, checked: day(0), coversAt: day(0), ...extra });
+import { norm } from './parse.js';
+const ISO = new Intl.DateTimeFormat('sv-SE');
+const day = (offset) => ISO.format(new Date(Date.now() + offset * 864e5));
+const vols = (count, { owned = () => false, isNew = () => false, date = (n) => day(-30 * (count - n + 1)) } = {}) =>
+  Array.from({ length: count }, (_, i) => ({ n: i + 1, owned: owned(i + 1), date: date(i + 1), exact: true, isNew: isNew(i + 1) }));
+const series = (title, pub, list, extra = {}) => ({ key: `${norm(title)}|${norm(pub).split(' ')[0]}`, title, pub, vols: list, checked: day(0), coversAt: day(0), ...extra });
 const col = (list) => ({ series: list.sort((a, b) => a.title.localeCompare(b.title, 'fr')), lastCheck: Date.now() - 3600e3, lastTry: Date.now() - 3600e3 });
 
 // collection « normale », comme celles qu'on teste d'habitude
@@ -27,14 +29,22 @@ const LONG_DESC = "Dans le royaume d'Aldéran, Éléonore de Vauclair se réveil
   + "illustrations couleur de la prépublication.";
 
 // le pire réaliste : titre très long, titre d'une lettre, éditeur manquant, &, 110 tomes, 45 tomes manquants, nouveautés, dates saisies
+const ROLE_T1 = { isbn: '9782413082934', info: { desc: LONG_DESC, pages: 432,
+  authors: 'Sora Tsukishiro, Natsuki Hanayagi, Haru Shirakawa, Mizuki Takamura-Lefèvre' } };
 const worst = () => col([
-  series('Chainsaw Man', '', vols(19, { owned: (n) => n <= 17, date: (n) => n === 19 ? day(3) : day(-20 * (19 - n + 1)) }).map((v) => v.n === 18 ? { ...v, isNew: true } : v)),
+  series('Chainsaw Man', '', vols(19, {
+    owned: (n) => n <= 17, isNew: (n) => n === 18, date: (n) => n === 19 ? day(3) : day(-20 * (19 - n + 1)),
+  })),
   series('Détective Conan', 'Kana', vols(45)),
-  series("Le Rôle de la méchante est un sacré défi pour la fille du duc qui voulait juste vivre tranquille", 'Delcourt / Tonkam',
-    [...vols(12, { owned: (n) => n <= 3 }).map((v) => v.n === 1 ? { ...v, isbn: '9782413082934', info: { desc: LONG_DESC, pages: 432, authors: 'Sora Tsukishiro, Natsuki Hanayagi, Haru Shirakawa, Mizuki Takamura-Lefèvre' } } : v.n === 4 ? { ...v, isNew: true } : v),
-      { n: 13, owned: false, date: day(40), manual: true }]),
-  series('One Piece', 'Glénat', [...vols(110, { owned: (n) => ![23, 47, 88, 89, 90, 110].includes(n) }).map((v) => v.n === 110 ? { ...v, isNew: true } : v),
-    { n: 111, owned: false, date: day(3), exact: true }, { n: 112, owned: false, date: day(120), manual: true }]),
+  series("Le Rôle de la méchante est un sacré défi pour la fille du duc qui voulait juste vivre tranquille", 'Delcourt / Tonkam', [
+    ...vols(12, { owned: (n) => n <= 3, isNew: (n) => n === 4 }).map((v) => v.n === 1 ? { ...v, ...ROLE_T1 } : v),
+    { n: 13, owned: false, date: day(40), manual: true },
+  ]),
+  series('One Piece', 'Glénat', [
+    ...vols(110, { owned: (n) => ![23, 47, 88, 89, 90, 110].includes(n), isNew: (n) => n === 110 }),
+    { n: 111, owned: false, date: day(3), exact: true },
+    { n: 112, owned: false, date: day(120), manual: true },
+  ]),
   series('Q', 'Kana', vols(1, { owned: () => true })),
   series('Tensei-shitara-Slime-Datta-Ken', 'Kurokawa', vols(30, { owned: () => true })),
   series('Yotsuba&!', 'Kurokawa', [...vols(15, { owned: () => true }), { n: 16, owned: false, date: day(1), exact: true }]),
@@ -43,13 +53,13 @@ const worst = () => col([
 const empty = () => col([]);
 const one = () => col([series('Q', 'Kana', vols(2, { owned: (n) => n === 1 }))]);
 
-// grosse collection : 300 séries, 6 000 tomes
+// grosse collection : 300 séries, 6 000 tomes (dont 4 000 possédés)
 const BASES = ['One Piece', 'Naruto', 'Bleach', 'Fairy Tail', 'Magi', 'Dorohedoro', 'Berserk', 'Monster', 'Vinland Saga', 'Kingdom', 'Haikyu!!',
   'Blue Lock', 'Dr. Stone', 'Frieren', 'Spy×Family', 'Dandadan', 'Black Clover', 'Jujutsu Kaisen', 'My Hero Academia', 'Death Note'];
 const ED = ['', ' – Édition originale', ' – Perfect Edition', ' – Deluxe', ' Gaiden', ' – Coffret', ' – Édition collector', ' Next Generations',
   ' – Fanbook', ' – Anime comics', ' – Light novel', ' – Artbook', ' – Spin-off', ' – Édition double', ' – Nouvelle édition'];
 const huge = () => col(BASES.flatMap((b, i) => ED.map((e, j) => series(b + e, ['Glénat', 'Kana', 'Kurokawa', 'Ki-oon'][(i + j) % 4],
-  vols(20, { owned: (n) => (n + i + j) % 3 !== 0 }).map((v) => (v.n + i + j) % 17 === 0 ? { ...v, isNew: true } : v)))));
+  vols(20, { owned: (n) => (n + i + j) % 3 !== 0, isNew: (n) => (n + i + j) % 17 === 0 })))));
 
 const SETS = { demo: ['Démo', demo], worst: ['Pire cas', worst], empty: ['Vide', empty], one: ['Un', one], huge: ['300 séries', huge] };
 

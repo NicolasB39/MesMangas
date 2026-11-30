@@ -11,6 +11,7 @@
   --danger: #FF7A6B;
   --nav-h: 64px;
   --nav-gap: 16px;
+  --col: 40rem; /* largeur de l'appli sur PC (colonne centrée, menu ⋮) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --display: 'Space Grotesk', system-ui, sans-serif;
@@ -32,7 +33,7 @@ body {
   font: 16px/1.45 Inter, system-ui, sans-serif;
   overflow-wrap: break-word;
   padding-bottom: calc(var(--nav-h) + var(--nav-gap) * 2 + env(safe-area-inset-bottom, 0px));
-  max-width: 40rem; margin-inline: auto; /* sur PC : une colonne centrée plutôt que des couvertures géantes */
+  max-width: var(--col); margin-inline: auto; /* sur PC : une colonne centrée plutôt que des couvertures géantes */
 }
 h1, h2 { font-family: var(--display); text-wrap: balance; }
 h2 { font-size: 1.05rem; font-weight: 700; margin: 1.6rem 0 .7rem; }
@@ -179,7 +180,7 @@ main { padding: .8rem max(1.25rem, env(safe-area-inset-left, 0px)) 1rem; }
   background: rgb(36 36 41 / .9);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   box-shadow: 0 10px 30px rgb(0 0 0 / .5);
-  max-width: calc(40rem - var(--nav-gap) * 2); margin-inline: auto;
+  max-width: calc(var(--col) - var(--nav-gap) * 2); margin-inline: auto;
   container-type: inline-size;
 }
 .tab-indicator {
@@ -273,7 +274,7 @@ dialog.page {
   width: 100%; height: 100dvh; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0;
   background: var(--bg); color: var(--text);
-  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  overflow-y: auto; overscroll-behavior: contain;
   opacity: 1; transform: none;
   transition: opacity 220ms var(--ease-out), transform 300ms var(--ease-drawer), overlay 300ms allow-discrete, display 300ms allow-discrete;
 }
@@ -283,7 +284,7 @@ dialog.page:not([open]) {
 }
 @starting-style { dialog.page[open] { opacity: 0; transform: translateY(24px); } }
 dialog.page::backdrop { background: var(--bg); }
-dialog.page > * { max-width: 40rem; margin-inline: auto; } /* sur PC, la fiche garde la largeur de la collection */
+dialog.page > * { max-width: var(--col); margin-inline: auto; } /* sur PC, la fiche garde la largeur de la collection */
 
 .hero {
   padding: calc(.9rem + env(safe-area-inset-top, 0px)) 1rem 0;
@@ -361,6 +362,7 @@ dialog.page > * { max-width: 40rem; margin-inline: auto; } /* sur PC, la fiche g
 
 /* ---------- Fiche d'un tome : couverture en vedette ---------- */
 #book-body { position: relative; min-height: 100%; }
+#book-body { overflow-x: clip; } /* le halo déborde volontairement sur les côtés : rogné ici, pas de défilement de côté */
 .book-glow {
   position: absolute; left: -40px; right: -40px; top: -60px; height: 440px; overflow: hidden;
   background: var(--tint, var(--surface-2)); filter: blur(50px); opacity: .55; pointer-events: none;
@@ -409,7 +411,7 @@ dialog.page > * { max-width: 40rem; margin-inline: auto; } /* sur PC, la fiche g
 
 /* ---------- Feuilles du bas (scan, sauvegarde) ---------- */
 dialog.sheet {
-  width: 100%; max-width: 40rem; max-height: 92dvh;
+  width: 100%; max-width: var(--col); max-height: 92dvh;
   margin: auto auto 0; padding: 1.3rem 1.1rem calc(1rem + env(safe-area-inset-bottom, 0px));
   border: 0; border-radius: 22px 22px 0 0;
   background: var(--surface); color: var(--text);
