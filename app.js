@@ -332,6 +332,22 @@ $('#share-btn').addEventListener('click', async () => {
   }
 });
 
+// remplace seulement les éléments dont le HTML a changé : les autres (et leurs images déjà chargées) restent en place.
+// Tout réécrire à chaque enregistrement faisait recharger et clignoter les couvertures.
+function patchList(el, items) {
+  const tpl = document.createElement('template');
+  items.forEach((html, i) => {
+    const cur = el.children[i];
+    if (cur?._html === html) return;
+    tpl.innerHTML = html;
+    const node = tpl.content.firstElementChild;
+    node._html = html;
+    if (cur) cur.replaceWith(node); else el.append(node);
+  });
+  while (el.children.length > items.length) el.lastElementChild.remove();
+}
+const orElse = (items, empty) => items.length ? items : [`<li class="muted">${empty}</li>`];
+
 let firstRender = true;
 function render() {
   const total = db.series.reduce((n, s) => n + ownedCount(s), 0);
@@ -339,7 +355,7 @@ function render() {
   $('#collection-sub').textContent = db.series.length ? `${plural(db.series.length, 'série')} · ${plural(total, 'tome')}` : '';
 
   const grid = $('#series-grid');
-  grid.innerHTML = db.series.map((s, i) => {
+  patchList(grid, [...db.series.map((s, i) => {
     const o = ownedCount(s), n = s.vols.length;
     return `<li style="--i:${i}" data-q="${esc(norm(`${s.title} ${s.pub}`))}"><button type="button" class="tile" data-open="${esc(s.key)}" aria-label="${esc(s.title)}, ${o} tomes sur ${n}">
       ${coverHtml(s.title, s.vols)}
@@ -347,7 +363,7 @@ function render() {
       <span class="bar"><span style="transform:scaleX(${n ? o / n : 0})"></span></span>
       <span class="tile-count">${o} / ${n}</span>
     </button></li>`;
-  }).join('') + `<li style="--i:${db.series.length}"><button type="button" class="tile-add" data-view="add">${svg(ICON.plus, 24)}Ajouter</button></li>`;
+  }), `<li style="--i:${db.series.length}"><button type="button" class="tile-add" data-view="add">${svg(ICON.plus, 24)}Ajouter</button></li>`]);
   if (firstRender && db.series.length) {
     grid.classList.add('enter');
     setTimeout(() => grid.classList.remove('enter'), 300 + db.series.length * 40 + 100);
@@ -375,9 +391,8 @@ function render() {
       <button type="button" class="rel-open" data-tome="${esc(s.key)}|${v.n}">${coverHtml(s.title, [v], 'sm')}
         <span class="rel-txt"><b>${esc(s.title)} · T${v.n}</b><small>${relDate(v)}</small></span></button>
       <button type="button" class="btn btn-small" data-own="${esc(s.key)}|${v.n}">Je l'ai</button></li>`;
-  $('#upcoming-list').innerHTML = upcoming.map(relItem).join('')
-    || '<li class="muted">Aucune date annoncée. Touche ↻ pour vérifier, ou saisis une date dans la fiche d\'une série.</li>';
-  $('#new-list').innerHTML = fresh.map(relItem).join('') || '<li class="muted">Rien de nouveau depuis la dernière vérification.</li>';
+  patchList($('#upcoming-list'), orElse(upcoming.map(relItem), 'Aucune date annoncée. Touche ↻ pour vérifier, ou saisis une date dans la fiche d\'une série.'));
+  patchList($('#new-list'), orElse(fresh.map(relItem), 'Rien de nouveau depuis la dernière vérification.'));
   $('#new-dot').hidden = !fresh.length && !upcoming.length;
 
   // liste d'achats : une carte par série (les plus proches d'être complètes d'abord), une case par tome manquant
@@ -387,7 +402,7 @@ function render() {
     return `<svg class="ring" width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/>`
       + `<circle class="ring-fill" cx="18" cy="18" r="15" stroke-dasharray="${(t ? o / t : 0) * C} ${C}" transform="rotate(-90 18 18)"/></svg>`;
   };
-  $('#buy-list').innerHTML = gaps.map(({ s, miss }) => {
+  patchList($('#buy-list'), orElse(gaps.map(({ s, miss }) => {
     const o = ownedCount(s), id = (v) => `${esc(s.key)}|${v.n}`;
     return `<li class="buy-card">
       <button type="button" class="buy-head" data-open="${esc(s.key)}">${coverHtml(s.title, miss.slice(0, 1), 'xs')}
@@ -398,7 +413,7 @@ function render() {
       </div>`).join('')}
       ${miss.length > 6 ? `<button type="button" class="buy-more" data-open="${esc(s.key)}">Voir les ${miss.length - 6} autres tomes</button>` : ''}
     </li>`;
-  }).join('') || '<li class="muted">Aucun tome manquant, bravo !</li>';
+  }), 'Aucun tome manquant, bravo !'));
 
   const missTotal = gaps.reduce((n, g) => n + g.miss.length, 0);
   $('#n-soon').textContent = upcoming.length;
