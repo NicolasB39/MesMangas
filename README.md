@@ -27,6 +27,8 @@ npx http-server -p 4173 -c-1
 
 puis ouvrir http://localhost:4173.
 
+Données d'essai (sur l'ordinateur seulement, la vraie collection n'est pas touchée) : ajouter `?data=worst` à l'adresse (ou `demo`, `empty`, `one`, `huge`). Un sélecteur en bas de l'écran passe de l'une à l'autre ; les jeux sont dans `dev-fixtures.js`.
+
 ## Mettre en ligne (GitHub Pages)
 
 1. Créer un dépôt GitHub et y pousser ces fichiers.

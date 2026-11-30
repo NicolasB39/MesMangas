@@ -3,10 +3,16 @@
 import { norm, splitTitle, gbTitle, isbn13, tomeRanges } from './parse.js';
 import { mergeCollections, adopt } from './merge.js';
 const $ = (s) => document.querySelector(s);
-const KEY = 'mangas-v1';
+// données d'essai (test break-ui) : seulement sur l'ordinateur (localhost), avec ?data=demo|worst|empty|one|huge,
+// dans une clé à part : la vraie collection n'est ni lue ni modifiée, et rien n'est synchronisé ni cherché en ligne
+const DEV_DATA = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('data');
+const KEY = DEV_DATA ? 'mangas-dev' : 'mangas-v1';
+if (DEV_DATA) (await import('./dev-fixtures.js')).install(DEV_DATA, KEY);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const today = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-JJ à l'heure du téléphone (toISOString = heure de Londres)
-const fmtDate = (d) => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+// formateurs créés une fois : toLocaleDateString en recrée un à chaque appel (des milliers par affichage, 150 ms pour 300 séries)
+const ISO_DAY = new Intl.DateTimeFormat('sv-SE'), SHORT_DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const today = () => ISO_DAY.format(new Date()); // AAAA-MM-JJ à l'heure du téléphone (toISOString = heure de Londres)
+const fmtDate = (d) => SHORT_DAY.format(new Date(d + 'T12:00'));
 // Couvertures d'un tome, par ordre de préférence. BnF = grande image (≈ 700 Ko), Google Books = vignette légère,
 // Open Library = dernier recours par ISBN. light : vignette d'abord (étagère, listes).
 const bnfCover = (v) => v.ark ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${encodeURIComponent(v.ark)}&couverture=1` : '';
@@ -270,6 +276,7 @@ const VIEWS = ['collection', 'releases', 'add'];
 const hue = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const tint = (t, l = 30) => `hsl(${hue(t)} 42% ${l}%)`;
 const ownedCount = (s) => s.vols.filter((v) => v.owned).length;
+const plural = (n, w) => `${n.toLocaleString('fr-FR')} ${w}${n > 1 ? 's' : ''}`; // « 1 tome », « 4 000 tomes »
 const isSoon = (v) => !v.owned && v.date >= today();
 const missingOf = (s) => s.vols.filter((v) => !v.owned && !(v.date >= today()));
 const longDate = (d) => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -337,14 +344,19 @@ $('#share-btn').addEventListener('click', async () => {
 // remplace seulement les éléments dont le HTML a changé : les autres (et leurs images déjà chargées) restent en place.
 // Tout réécrire à chaque enregistrement faisait recharger et clignoter les couvertures.
 function patchList(el, items) {
+  // éléments existants réutilisables, retrouvés par leur HTML : un élément qui change seulement de place est déplacé,
+  // pas reconstruit (la liste d'achats se retrie à chaque tome coché : tout refaire prenait 150 ms pour 300 séries)
+  const pool = new Map();
+  for (const c of el.children) pool.set(c._html, [...(pool.get(c._html) ?? []), c]);
   const tpl = document.createElement('template');
   items.forEach((html, i) => {
-    const cur = el.children[i];
-    if (cur?._html === html) return;
-    tpl.innerHTML = html;
-    const node = tpl.content.firstElementChild;
-    node._html = html;
-    if (cur) cur.replaceWith(node); else el.append(node);
+    let node = pool.get(html)?.shift();
+    if (!node) {
+      tpl.innerHTML = html;
+      node = tpl.content.firstElementChild;
+      node._html = html;
+    }
+    if (el.children[i] !== node) el.insertBefore(node, el.children[i] ?? null);
   });
   while (el.children.length > items.length) el.lastElementChild.remove();
 }
@@ -353,13 +365,12 @@ const orElse = (items, empty) => items.length ? items : [`<li class="muted">${em
 let firstRender = true;
 function render() {
   const total = db.series.reduce((n, s) => n + ownedCount(s), 0);
-  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   $('#collection-sub').textContent = db.series.length ? `${plural(db.series.length, 'série')} · ${plural(total, 'tome')}` : '';
 
   const grid = $('#series-grid');
   patchList(grid, [...db.series.map((s, i) => {
     const o = ownedCount(s), n = s.vols.length;
-    return `<li style="--i:${i}" data-q="${esc(norm(`${s.title} ${s.pub}`))}"><button type="button" class="tile" data-open="${esc(s.key)}" aria-label="${esc(s.title)}, ${o} tomes sur ${n}">
+    return `<li style="--i:${i}" data-q="${esc(norm(`${s.title} ${s.pub}`))}"><button type="button" class="tile" data-open="${esc(s.key)}" aria-label="${esc(s.title)}, ${plural(o, 'tome')} sur ${n}">
       ${coverHtml(s.title, s.vols)}
       ${s.vols.some((v) => v.isNew && !v.owned) ? '<span class="badge-new">Nouveau</span>' : ''}
       <span class="bar"><span style="transform:scaleX(${n ? o / n : 0})"></span></span>
@@ -415,12 +426,12 @@ function render() {
       </div>`).join('')}
       ${miss.length > 6 ? `<button type="button" class="buy-more" data-open="${esc(s.key)}">Voir les ${miss.length - 6} autres tomes</button>` : ''}
     </li>`;
-  }), 'Aucun tome manquant, bravo !'));
+  }), db.series.length ? 'Aucun tome manquant, bravo !' : 'Ajoute une série pour voir ici les tomes qui te manquent.'));
 
   const missTotal = gaps.reduce((n, g) => n + g.miss.length, 0);
-  $('#n-soon').textContent = upcoming.length;
-  $('#n-new').textContent = fresh.length;
-  $('#n-buy').textContent = missTotal;
+  $('#n-soon').textContent = upcoming.length.toLocaleString('fr-FR');
+  $('#n-new').textContent = fresh.length.toLocaleString('fr-FR');
+  $('#n-buy').textContent = missTotal.toLocaleString('fr-FR');
   $('#share-btn').hidden = rtab !== 'buy' || !missTotal;
   $('#last-check').textContent = checkStatus || (db.lastCheck ? `Vérifié le ${new Date(db.lastCheck).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Jamais vérifié');
 }
@@ -451,7 +462,7 @@ function openSeries(key) {
       <div class="hero-main">
         ${coverHtml(s.title, s.vols, 'lg')}
         <div class="hero-txt">
-          <h1 id="series-title">${esc(s.title)}</h1>
+          <h1 id="series-title"${s.title.length > 40 ? ' class="long"' : ''}>${esc(s.title)}</h1>
           <span class="muted">${esc(s.pub)}</span>
           <span class="count" id="s-count"></span>
         </div>
@@ -486,7 +497,7 @@ function openSeries(key) {
 
 // parties de la fiche qui changent quand on coche un tome (sans tout redessiner)
 function updateSeries(s) {
-  $('#s-count').innerHTML = `<b>${ownedCount(s)}</b> / ${s.vols.length} tomes`;
+  $('#s-count').innerHTML = `<b>${ownedCount(s)}</b> / ${plural(s.vols.length, 'tome')}`;
   const next = s.vols.find(isSoon);
   $('#s-next').innerHTML = next ? `<div class="next-card">
       <span class="next-txt"><span class="eyebrow">Prochain tome</span><b>Tome ${next.n} · ${esc(longDate(next.date))}</b>${next.manual ? '<small class="muted">date saisie</small>' : ''}</span>
@@ -877,7 +888,7 @@ $('#key-form').addEventListener('submit', async (e) => {
 // La collection est partagée via MesMangas/mangas.json d'un dépôt privé (API « contents » : chaque envoi = un commit).
 // Chaque appareil garde l'état de la dernière synchro (gh-base) pour fusionner les changements faits des deux côtés (merge.js).
 // Jeton conseillé : fine-grained, limité à ce dépôt, permission Contents en lecture/écriture.
-const ghConf = () => { try { return { repo: localStorage.getItem('gh-repo') ?? '', token: localStorage.getItem('gh-token') ?? '' }; } catch { return { repo: '', token: '' }; } };
+const ghConf = () => { if (DEV_DATA) return { repo: '', token: '' }; try { return { repo: localStorage.getItem('gh-repo') ?? '', token: localStorage.getItem('gh-token') ?? '' }; } catch { return { repo: '', token: '' }; } };
 async function ghFetch(init = {}) {
   const { repo, token } = ghConf();
   const r = await fetch(`https://api.github.com/repos/${repo}/contents/MesMangas/mangas.json`, {
@@ -980,7 +991,7 @@ document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') e.tar
 render();
 // onglet de Sorties : le dernier choisi, sinon le premier qui a quelque chose à montrer
 setRtab(RTABS.includes(rtab) ? rtab : ['new', 'soon', 'buy'].find((t) => $(`#n-${t}`).textContent !== '0') ?? 'soon');
-if (navigator.onLine && db.series.length && Date.now() - Math.max(db.lastCheck, db.lastTry ?? 0) > 12 * 3600e3) checkNew();
-if (navigator.onLine) fillMissingCovers();
+if (!DEV_DATA && navigator.onLine && db.series.length && Date.now() - Math.max(db.lastCheck, db.lastTry ?? 0) > 12 * 3600e3) checkNew();
+if (!DEV_DATA && navigator.onLine) fillMissingCovers();
 ghSync(); // récupère les changements faits ailleurs (et renvoie un envoi interrompu)
 navigator.serviceWorker?.register('sw.js');
