@@ -212,14 +212,15 @@ async function fetchCovers(s, maxSingle = 30) {
     const v = s.vols.find((x) => x.n === n);
     if (v && !v.img && img) { v.img = img; found++; }
   };
+  if (s.vols.every((v) => v.img)) { s.coversAt = today(); return 0; } // rien à chercher : pas de requête gaspillée
   try {
     for (const v of await gbRaw(clean(s.title), 6)) give(numOf(v), gbImg(v));
     for (const vol of s.vols.filter((x) => !x.img).slice(0, maxSingle)) {
       const hit = (await gbRaw(`${clean(s.title)} tome ${vol.n}`, 1)).find((v) => numOf(v) === vol.n && gbImg(v));
       if (hit) give(vol.n, gbImg(hit));
     }
-  } catch { /* quota ou réseau : on réessaiera au prochain passage */ }
-  s.coversAt = today();
+    s.coversAt = today(); // seulement si la recherche est allée au bout
+  } catch { /* quota du jour atteint ou réseau : la série sera reprise au prochain lancement */ }
   return found;
 }
 
@@ -228,6 +229,7 @@ async function fillMissingCovers() {
   const month = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   for (const s of db.series.filter((x) => !x.coversAt || x.coversAt < month)) {
     if (await fetchCovers(s)) save(); else localStorage.setItem(KEY, JSON.stringify(db));
+    if (s.coversAt !== today()) break; // Google ne répond plus (quota du jour) : inutile d'enchaîner les séries suivantes
   }
 }
 
@@ -997,6 +999,13 @@ render();
 setRtab(RTABS.includes(rtab) ? rtab : ['new', 'soon', 'buy'].find((t) => $(`#n-${t}`).textContent !== '0') ?? 'soon');
 const online = !DEV_DATA && navigator.onLine; // données d'essai : rien n'est cherché en ligne
 if (online && db.series.length && Date.now() - Math.max(db.lastCheck, db.lastTry ?? 0) > 12 * 3600e3) checkNew();
+// shortcut: reprise unique (à retirer plus tard) : avant la correction, une série était marquée « couvertures cherchées »
+// même quand Google avait refusé (quota du jour) ; celles qui ont encore des tomes sans image sont recherchées à nouveau
+if (!DEV_DATA && !localStorage.getItem('covers-retry')) {
+  for (const s of db.series) if (s.vols.some((v) => !v.img)) delete s.coversAt;
+  localStorage.setItem(KEY, JSON.stringify(db));
+  localStorage.setItem('covers-retry', '1');
+}
 if (online) fillMissingCovers();
 ghSync(); // récupère les changements faits ailleurs (et renvoie un envoi interrompu)
 navigator.serviceWorker?.register('sw.js');
